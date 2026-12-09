@@ -1,0 +1,492 @@
+import { useState, useEffect } from 'react';
+import API from '../api/axios';
+import Sidebar from '../components/Sidebar';
+import Navbar from '../components/Navbar';
+import MapModal from '../components/MapModal';
+import AdminComplaintMap from '../components/AdminComplaintMap';
+import RequestNotice from '../components/RequestNotice';
+import { Clock, RefreshCw, CheckCircle, Star, UserPlus, Radio, FileText, PhoneCall, Settings, Trash2 } from 'lucide-react';
+
+export default function AdminDashboard() {
+  const [complaints, setComplaints] = useState([]);
+  const [loadingDashboard, setLoadingDashboard] = useState(true);
+  const [dashboardError, setDashboardError] = useState('');
+  const [officers, setOfficers] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [selectedOfficer, setSelectedOfficer] = useState({});
+  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'live', 'complaints', 'reports', 'abs', 'calls', 'users', 'settings'
+  const [mapModal, setMapModal] = useState(null);
+
+  // New Officer State
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [newUserData, setNewUserData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    department: 'Roads & Infrastructure',
+    phone: '',
+  });
+
+  useEffect(() => {
+    fetchAdminData();
+    fetchUsers();
+  }, []);
+
+  const fetchAdminData = async () => {
+    setLoadingDashboard(true);
+    setDashboardError('');
+    try {
+      const [compRes, offRes, anaRes] = await Promise.all([
+        API.get('/admin/complaints'),
+        API.get('/admin/officers'),
+        API.get('/admin/analytics'),
+      ]);
+      setComplaints(compRes.data);
+      setOfficers(offRes.data);
+      setAnalytics(anaRes.data);
+    } catch (err) {
+      setDashboardError(err.response?.data?.message || 'Could not load administrative data. Please try again.');
+    } finally {
+      setLoadingDashboard(false);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const res = await API.get('/users');
+      setUsers(res.data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleAssign = async (complaintId) => {
+    const officerId = selectedOfficer[complaintId] ?? complaints.find((item) => item._id === complaintId)?.assignedOfficer?._id;
+    if (!officerId) { alert('Please select an officer first.'); return; }
+    try {
+      await API.put(`/admin/assign/${complaintId}`, { officerId });
+      alert('Officer assigned successfully!');
+      fetchAdminData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Assignment failed');
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    try {
+      await API.post('/users', newUserData);
+      alert('Officer account created successfully!');
+      setShowUserModal(false);
+      fetchUsers();
+      fetchAdminData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create user');
+    }
+  };
+
+  const handleToggleUser = async (user) => {
+    try {
+      await API.put(`/users/${user._id}`, { isActive: !user.isActive });
+      fetchUsers();
+      fetchAdminData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not update account status');
+    }
+  };
+
+  const handleDeleteUser = async (id) => {
+    if (window.confirm('Delete user account?')) {
+      try {
+        await API.delete(`/users/${id}`);
+        fetchUsers();
+      } catch (err) {
+        alert(err.response?.data?.message || 'Delete failed');
+      }
+    }
+  };
+
+  return (
+    <div className="app-container">
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+
+      <div className="main-content">
+        <Navbar title="GIS Administrative Portal" />
+
+        <div className="dashboard-page">
+          <RequestNotice loading={loadingDashboard} error={dashboardError} onRetry={fetchAdminData} />
+          <div className="page-title-row">
+            <div>
+              <h1 className="page-title">
+                {activeTab === 'dashboard' && 'GIS Overview & Analytics'}
+                {activeTab === 'live' && 'Live GIS Monitoring'}
+                {activeTab === 'complaints' && 'Complaints Management & Assignment'}
+                {activeTab === 'reports' && 'System Analytics Reports'}
+                {activeTab === 'abs' && 'ABS System Metrics'}
+                {activeTab === 'calls' && 'Citizen Helpline Recordings'}
+                {activeTab === 'users' && 'User Account Management'}
+                {activeTab === 'settings' && 'System Settings'}
+              </h1>
+              <p className="page-subtitle">Patiala Municipal Corporation Division</p>
+            </div>
+            {activeTab === 'users' && (
+              <button className="btn-primary" onClick={() => setShowUserModal(true)}>
+                <UserPlus size={18} /> Add Officer
+              </button>
+            )}
+          </div>
+
+          {/* TAB 1: DASHBOARD (Matching Screenshot 3) */}
+          {activeTab === 'dashboard' && (
+            <>
+              {/* Top Metric Row matching Screenshot 3 */}
+              <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+                <div className="stat-card">
+                  <div className="stat-header"><span style={{ color: '#0f172a' }}>Total Complaints</span></div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
+                  <div className="stat-value">{analytics?.summary?.total ?? 0}</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-header">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#16a34a' }}>
+                      <Clock size={18} /> Pending
+                    </span>
+                    
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
+                  <div className="stat-value">{analytics?.summary?.pending ?? 0}</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-header">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#2563eb' }}>
+                      <RefreshCw size={18} /> In Progress
+                    </span>
+                    
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
+                  <div className="stat-value">{analytics?.summary?.inProgress ?? 0}</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-header">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#d97706' }}>
+                      <CheckCircle size={18} /> Solved
+                    </span>
+                    
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
+                  <div className="stat-value">{analytics?.summary?.resolved ?? 0}</div>
+                </div>
+
+                <div className="stat-card" style={{ alignItems: 'center', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 600 }}>Service Level</div>
+                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0d9488', margin: '4px 0' }}>{analytics?.summary?.serviceLevel ?? 0}%</div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Resolved / all complaints</div>
+                </div>
+
+                <div className="stat-card" style={{ alignItems: 'center', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 600 }}>Feedback Rating</div>
+                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', margin: '4px 0', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {analytics?.summary?.feedbackRating ?? 0} <Star size={16} color="#eab308" fill="#eab308" />
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{analytics?.summary?.feedbackCount ?? 0} ratings</div>
+                </div>
+              </div>
+
+              {/* Total Complaints Trend & Complaints in Category Grid (Matching Screenshot 3) */}
+              <div className="content-grid" style={{ marginBottom: '1.5rem' }}>
+                <div className="card">
+                  <h3 className="card-title">Total Complaints Trend</h3>
+                  <div style={{ minHeight: '220px', width: '100%', marginTop: '1rem', display: 'flex', alignItems: 'flex-end', gap: '10px', padding: '12px 4px' }}>
+                    {(analytics?.monthlyTrend || []).map((item) => {
+                      const max = Math.max(1, ...(analytics?.monthlyTrend || []).map((point) => point.count));
+                      const label = new Date(item.year, item.month - 1, 1).toLocaleDateString(undefined, { month: 'short' });
+                      return <div key={`${item.year}-${item.month}`} title={`${label}: ${item.count} complaints`} style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+                        <div style={{ height: `${Math.max(4, item.count / max * 150)}px`, background: '#0d9488', borderRadius: '5px 5px 0 0' }} />
+                        <small style={{ color: '#64748b' }}>{label}</small><div style={{ fontSize: '0.75rem', fontWeight: 700 }}>{item.count}</div>
+                      </div>;
+                    })}
+                    {(!analytics?.monthlyTrend || analytics.monthlyTrend.length === 0) && <p style={{ color: '#64748b' }}>No complaint data recorded yet.</p>}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <h3 className="card-title">Complaints in Category</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1rem' }}>
+                    {(analytics?.categoryBreakdown || []).map((item) => (
+                      <div key={item.category}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600, marginBottom: '4px' }}>
+                          <span>{item.category}</span><span>{item.count} ({item.percentage}%)</span>
+                        </div>
+                        <div className="progress-bar-bg"><div className="progress-bar-fill" style={{ width: `${item.percentage}%`, background: '#0b3c86' }} /></div>
+                      </div>
+                    ))}
+                    {(!analytics?.categoryBreakdown || analytics.categoryBreakdown.length === 0) && <p style={{ color: '#64748b' }}>No category data recorded yet.</p>}
+                  </div>
+                </div>
+              </div>
+
+              {/* Recent Complaints Table matching Screenshot 3 */}
+              <div className="card">
+                <h3 className="card-title">Recent Complaints & Officer Assignment</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Name</th>
+                        <th>Category</th>
+                        <th>Status</th>
+                        <th>Assigned Officer</th>
+                        <th>Assign Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {complaints.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>No complaints recorded yet.</td>
+                        </tr>
+                      ) : (
+                        complaints.slice(0, 10).map((c) => (
+                          <tr key={c._id}>
+                            <td>{new Date(c.createdAt).toLocaleDateString()}</td>
+                            <td style={{ fontWeight: 600 }}>{c.citizen?.name || 'Unknown citizen'}</td>
+                            <td>{c.category}</td>
+                            <td>
+                              <span
+                                style={{
+                                  padding: '4px 12px',
+                                  borderRadius: '12px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  background: c.status === 'Pending' ? '#dbeafe' : c.status === 'In Progress' ? '#fef3c7' : '#d1fae5',
+                                  color: c.status === 'Pending' ? '#1d4ed8' : c.status === 'In Progress' ? '#b45309' : '#15803d',
+                                }}
+                              >
+                                {c.status === 'Pending' ? 'Open' : c.status === 'Resolved' ? 'Closed' : c.status}
+                              </span>
+                            </td>
+                            <td>{c.assignedOfficer ? `${c.assignedOfficer.name} (${c.assignedOfficer.department})` : 'Unassigned'}</td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '6px' }}>
+                                <select
+                                  defaultValue={c.assignedOfficer?._id || ''}
+                                  onChange={(e) => setSelectedOfficer({ ...selectedOfficer, [c._id]: e.target.value })}
+                                  style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                                >
+                                  <option value="">Select Officer</option>
+                                  {officers.map((off) => (
+                                    <option key={off._id} value={off._id}>
+                                      {off.name} ({off.department})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button onClick={() => handleAssign(c._id)} className="btn-primary" style={{ padding: '4px 10px', fontSize: '0.8rem' }}>
+                                  Assign
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* TAB 2: LIVE MONITORING */}
+          {activeTab === 'live' && (
+            <div className="card">
+              <h3 className="card-title">Live GIS Map Monitoring (Patiala Division)</h3>
+              <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1rem' }}>Active incident pins across Patiala city</p>
+              <AdminComplaintMap complaints={complaints} />
+              <p style={{ color: '#64748b', fontSize: '0.82rem', marginTop: '8px' }}>
+                {complaints.filter((item) => Number.isFinite(Number(item.location?.latitude)) && Number.isFinite(Number(item.location?.longitude))).length} complaint location(s) plotted from MongoDB records.
+              </p>
+            </div>
+          )}
+
+          {/* TAB 3: COMPLAINTS */}
+          {activeTab === 'complaints' && (
+            <div className="card">
+              <h3 className="card-title">All System Complaints</h3>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Title</th>
+                    <th>Citizen</th>
+                    <th>Category</th>
+                    <th>Address</th>
+                    <th>Status</th>
+                    <th>Assigned Officer</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {complaints.map((c) => (
+                    <tr key={c._id}>
+                      <td style={{ fontWeight: 600 }}>{c.title}</td>
+                      <td>{c.citizen?.name}</td>
+                      <td>{c.category}</td>
+                      <td>{c.location.address}</td>
+                      <td>
+                        <span className={`status-badge status-${c.status.toLowerCase().replace(' ', '-')}`}>{c.status}</span>
+                      </td>
+                      <td>{c.assignedOfficer?.name || 'Unassigned'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* TAB 4: USERS MANAGEMENT */}
+          {activeTab === 'users' && (
+            <div className="card">
+              <h3 className="card-title">Registered System Users</h3>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Department</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u._id}>
+                      <td style={{ fontWeight: 600 }}>{u.name}</td>
+                      <td>{u.email}</td>
+                      <td><span className="badge-pill badge-info" style={{ textTransform: 'uppercase' }}>{u.role}</span></td>
+                      <td>{u.department || 'N/A'}</td>
+                      <td>
+                        {u.role !== 'admin' && (
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <button onClick={() => handleToggleUser(u)} className="btn-secondary" style={{ padding: '5px 8px', fontSize: '0.78rem' }}>
+                              {u.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button onClick={() => handleDeleteUser(u._id)} disabled={u.role === 'citizen'} title={u.role === 'citizen' ? 'Citizen accounts with complaint history are retained; deactivate instead.' : 'Delete officer'} style={{ color: u.role === 'citizen' ? '#94a3b8' : '#ef4444', background: 'none', border: 'none', cursor: u.role === 'citizen' ? 'not-allowed' : 'pointer' }}>
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        )}
+                        {u.role === 'admin' && <span style={{ color: '#64748b', fontSize: '0.8rem' }}>Protected</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* TAB 5: REPORTS, ABS, CALLS & SETTINGS */}
+          {activeTab === 'reports' && (
+            <div className="card">
+              <h3 className="card-title">Officer Workload & Performance</h3>
+              <p style={{ color: '#64748b', marginBottom: '1rem' }}>Counts are calculated from assigned complaint records.</p>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead><tr><th>Officer</th><th>Department</th><th>Assigned</th><th>Open workload</th><th>Resolved</th><th>Account</th></tr></thead>
+                  <tbody>
+                    {(analytics?.officerWorkloads || []).map((officer) => (
+                      <tr key={officer.id}>
+                        <td>{officer.name}</td><td>{officer.department}</td><td>{officer.assigned}</td>
+                        <td>{officer.pending}</td><td>{officer.resolved}</td><td>{officer.isActive ? 'Active' : 'Inactive'}</td>
+                      </tr>
+                    ))}
+                    {(!analytics?.officerWorkloads || analytics.officerWorkloads.length === 0) && <tr><td colSpan="6">No officer workload data yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p style={{ marginTop: '1rem', color: '#64748b' }}>Average resolution time: {analytics?.summary?.averageResolutionHours ?? 0} hours. Feedback average: {analytics?.summary?.feedbackRating ?? 0} / 5 ({analytics?.summary?.feedbackCount ?? 0} ratings).</p>
+            </div>
+          )}
+          {['abs', 'calls', 'settings'].includes(activeTab) && (
+            <div className="card">
+              <h3 className="card-title" style={{ textTransform: 'capitalize' }}>{activeTab === 'abs' ? 'ABS System Metrics' : activeTab === 'calls' ? 'Citizen Helpline' : 'System Settings'}</h3>
+              <p style={{ color: '#64748b' }}>This module is reserved for a future extension and is not represented as a live feature in this version.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Add Officer Modal */}
+      {showUserModal && (
+        <div className="modal-overlay" onClick={() => setShowUserModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <h3>Register New Officer Account</h3>
+            <form onSubmit={handleCreateUser} style={{ marginTop: '1rem' }}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem' }}>Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newUserData.name}
+                  onChange={(e) => setNewUserData({ ...newUserData, name: e.target.value })}
+                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem' }}>Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={newUserData.email}
+                  onChange={(e) => setNewUserData({ ...newUserData, email: e.target.value })}
+                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem' }}>Password</label>
+                <input
+                  type="password"
+                  required
+                  value={newUserData.password}
+                  onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })}
+                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem' }}>Department</label>
+                <select
+                  value={newUserData.department}
+                  onChange={(e) => setNewUserData({ ...newUserData, department: e.target.value })}
+                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                >
+                  <option value="Roads & Infrastructure">Roads & Infrastructure</option>
+                  <option value="Sanitation & Waste Management">Sanitation & Waste Management</option>
+                  <option value="Water Supply & Sewage">Water Supply & Sewage</option>
+                  <option value="Electricity & Lighting">Electricity & Lighting</option>
+                  <option value="Parks & Recreation">Parks & Recreation</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowUserModal(false)}>Cancel</button>
+                <button type="submit" className="btn-primary">Create Account</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {mapModal && (
+        <MapModal
+          lat={mapModal.lat}
+          lng={mapModal.lng}
+          address={mapModal.address}
+          title={mapModal.title}
+          onClose={() => setMapModal(null)}
+        />
+      )}
+    </div>
+  );
+}
