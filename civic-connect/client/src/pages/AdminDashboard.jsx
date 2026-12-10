@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import API from '../api/axios';
 import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
 import MapModal from '../components/MapModal';
 import AdminComplaintMap from '../components/AdminComplaintMap';
 import RequestNotice from '../components/RequestNotice';
-import { Clock, RefreshCw, CheckCircle, Star, UserPlus, Radio, FileText, PhoneCall, Settings, Trash2 } from 'lucide-react';
+import { Clock, RefreshCw, CheckCircle, Star, UserPlus, Trash2, Search } from 'lucide-react';
 
 export default function AdminDashboard() {
   const [complaints, setComplaints] = useState([]);
@@ -15,8 +15,12 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [selectedOfficer, setSelectedOfficer] = useState({});
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'live', 'complaints', 'reports', 'abs', 'calls', 'users', 'settings'
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [mapModal, setMapModal] = useState(null);
+
+  // Search & Filter State (Stage 02: useState + useMemo)
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   // New Officer State
   const [showUserModal, setShowUserModal] = useState(false);
@@ -28,12 +32,7 @@ export default function AdminDashboard() {
     phone: '',
   });
 
-  useEffect(() => {
-    fetchAdminData();
-    fetchUsers();
-  }, []);
-
-  const fetchAdminData = async () => {
+  const fetchAdminData = useCallback(async () => {
     setLoadingDashboard(true);
     setDashboardError('');
     try {
@@ -50,16 +49,37 @@ export default function AdminDashboard() {
     } finally {
       setLoadingDashboard(false);
     }
-  };
+  }, []);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       const res = await API.get('/users');
       setUsers(res.data);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchAdminData();
+    fetchUsers();
+  }, [fetchAdminData, fetchUsers]);
+
+  const filteredComplaints = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return complaints.filter((c) => {
+      const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
+      if (!matchesStatus) return false;
+      if (!q) return true;
+      return (
+        c.title?.toLowerCase().includes(q) ||
+        c.citizen?.name?.toLowerCase().includes(q) ||
+        c.category?.toLowerCase().includes(q) ||
+        c.location?.address?.toLowerCase().includes(q) ||
+        c.assignedOfficer?.name?.toLowerCase().includes(q)
+      );
+    });
+  }, [complaints, searchQuery, statusFilter]);
 
   const handleAssign = async (complaintId) => {
     const officerId = selectedOfficer[complaintId] ?? complaints.find((item) => item._id === complaintId)?.assignedOfficer?._id;
@@ -112,7 +132,14 @@ export default function AdminDashboard() {
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
       <div className="main-content">
-        <Navbar title="GIS Administrative Portal" />
+        <Navbar
+          title="GIS Administrative Portal"
+          searchFilter={searchQuery}
+          setSearchFilter={(val) => {
+            setSearchQuery(val);
+            if (activeTab !== 'complaints') setActiveTab('complaints');
+          }}
+        />
 
         <div className="dashboard-page">
           <RequestNotice loading={loadingDashboard} error={dashboardError} onRetry={fetchAdminData} />
@@ -137,10 +164,9 @@ export default function AdminDashboard() {
             )}
           </div>
 
-          {/* TAB 1: DASHBOARD (Matching Screenshot 3) */}
+          {/* TAB 1: DASHBOARD */}
           {activeTab === 'dashboard' && (
             <>
-              {/* Top Metric Row matching Screenshot 3 */}
               <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
                 <div className="stat-card">
                   <div className="stat-header"><span style={{ color: '#0f172a' }}>Total Complaints</span></div>
@@ -152,7 +178,6 @@ export default function AdminDashboard() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#16a34a' }}>
                       <Clock size={18} /> Pending
                     </span>
-                    
                   </div>
                   <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
                   <div className="stat-value">{analytics?.summary?.pending ?? 0}</div>
@@ -163,7 +188,6 @@ export default function AdminDashboard() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#2563eb' }}>
                       <RefreshCw size={18} /> In Progress
                     </span>
-                    
                   </div>
                   <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
                   <div className="stat-value">{analytics?.summary?.inProgress ?? 0}</div>
@@ -174,7 +198,6 @@ export default function AdminDashboard() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#d97706' }}>
                       <CheckCircle size={18} /> Solved
                     </span>
-                    
                   </div>
                   <div style={{ fontSize: '0.75rem', color: '#64748b' }}>All time</div>
                   <div className="stat-value">{analytics?.summary?.resolved ?? 0}</div>
@@ -195,7 +218,6 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Total Complaints Trend & Complaints in Category Grid (Matching Screenshot 3) */}
               <div className="content-grid" style={{ marginBottom: '1.5rem' }}>
                 <div className="card">
                   <h3 className="card-title">Total Complaints Trend</h3>
@@ -203,10 +225,13 @@ export default function AdminDashboard() {
                     {(analytics?.monthlyTrend || []).map((item) => {
                       const max = Math.max(1, ...(analytics?.monthlyTrend || []).map((point) => point.count));
                       const label = new Date(item.year, item.month - 1, 1).toLocaleDateString(undefined, { month: 'short' });
-                      return <div key={`${item.year}-${item.month}`} title={`${label}: ${item.count} complaints`} style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
-                        <div style={{ height: `${Math.max(4, item.count / max * 150)}px`, background: '#0d9488', borderRadius: '5px 5px 0 0' }} />
-                        <small style={{ color: '#64748b' }}>{label}</small><div style={{ fontSize: '0.75rem', fontWeight: 700 }}>{item.count}</div>
-                      </div>;
+                      return (
+                        <div key={`${item.year}-${item.month}`} title={`${label}: ${item.count} complaints`} style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+                          <div style={{ height: `${Math.max(4, (item.count / max) * 150)}px`, background: '#0d9488', borderRadius: '5px 5px 0 0' }} />
+                          <small style={{ color: '#64748b' }}>{label}</small>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700 }}>{item.count}</div>
+                        </div>
+                      );
                     })}
                     {(!analytics?.monthlyTrend || analytics.monthlyTrend.length === 0) && <p style={{ color: '#64748b' }}>No complaint data recorded yet.</p>}
                   </div>
@@ -228,7 +253,6 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Recent Complaints Table matching Screenshot 3 */}
               <div className="card">
                 <h3 className="card-title">Recent Complaints & Officer Assignment</h3>
                 <div style={{ overflowX: 'auto' }}>
@@ -261,6 +285,7 @@ export default function AdminDashboard() {
                                   borderRadius: '12px',
                                   fontSize: '0.75rem',
                                   fontWeight: 700,
+                                  whiteSpace: 'nowrap',
                                   background: c.status === 'Pending' ? '#dbeafe' : c.status === 'In Progress' ? '#fef3c7' : '#d1fae5',
                                   color: c.status === 'Pending' ? '#1d4ed8' : c.status === 'In Progress' ? '#b45309' : '#15803d',
                                 }}
@@ -313,33 +338,70 @@ export default function AdminDashboard() {
           {/* TAB 3: COMPLAINTS */}
           {activeTab === 'complaints' && (
             <div className="card">
-              <h3 className="card-title">All System Complaints</h3>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Title</th>
-                    <th>Citizen</th>
-                    <th>Category</th>
-                    <th>Address</th>
-                    <th>Status</th>
-                    <th>Assigned Officer</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {complaints.map((c) => (
-                    <tr key={c._id}>
-                      <td style={{ fontWeight: 600 }}>{c.title}</td>
-                      <td>{c.citizen?.name}</td>
-                      <td>{c.category}</td>
-                      <td>{c.location.address}</td>
-                      <td>
-                        <span className={`status-badge status-${c.status.toLowerCase().replace(' ', '-')}`}>{c.status}</span>
-                      </td>
-                      <td>{c.assignedOfficer?.name || 'Unassigned'}</td>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '1rem' }}>
+                <h3 className="card-title" style={{ margin: 0 }}>All System Complaints ({filteredComplaints.length})</h3>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                  <div style={{ position: 'relative' }}>
+                    <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search title, citizen, Patiala location..."
+                      style={{ padding: '6px 12px 6px 32px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', minWidth: '240px' }}
+                    />
+                  </div>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Resolved">Resolved</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Citizen</th>
+                      <th>Category</th>
+                      <th>Address</th>
+                      <th>Status</th>
+                      <th>Assigned Officer</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filteredComplaints.length === 0 ? (
+                      <tr>
+                        <td colSpan="6" style={{ textAlign: 'center', color: '#64748b', padding: '1rem' }}>
+                          No complaints match your search or status filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredComplaints.map((c) => (
+                        <tr key={c._id}>
+                          <td style={{ fontWeight: 600 }}>{c.title}</td>
+                          <td>{c.citizen?.name}</td>
+                          <td>{c.category}</td>
+                          <td>{c.location?.address}</td>
+                          <td>
+                            <span className={`status-badge status-${c.status.toLowerCase().replace(' ', '-')}`} style={{ whiteSpace: 'nowrap' }}>
+                              {c.status}
+                            </span>
+                          </td>
+                          <td>{c.assignedOfficer?.name || 'Unassigned'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
