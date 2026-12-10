@@ -1,5 +1,5 @@
 import ProfileSection from '../components/ProfileSection';
-import { useState, useEffect, useContext, useMemo } from 'react';
+import { useState, useEffect, useContext, useMemo, useCallback } from 'react';
 import API, { API_ORIGIN } from '../api/axios';
 import { AuthContext } from '../context/AuthContext';
 import Sidebar from '../components/Sidebar';
@@ -7,14 +7,36 @@ import Navbar from '../components/Navbar';
 import MapPicker from '../components/MapPicker';
 import MapModal from '../components/MapModal';
 import WeatherWidget from '../components/WeatherWidget';
+import StatusBadge from '../components/StatusBadge';
 import { validateImageFiles } from '../utils/validateImageFiles';
 import RequestNotice from '../components/RequestNotice';
-import { Plus, MapPin, Trash2, Edit, HardHat, User, CheckCircle2, Phone, Mail, Award, Clock } from 'lucide-react';
+import {
+  Plus,
+  MapPin,
+  Trash2,
+  Edit,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  FileText,
+  Search,
+  BarChart3,
+  Navigation,
+} from 'lucide-react';
+
+const PATIALA_LANDMARKS = [
+  { label: 'Rajindra Hospital Gate', address: 'Mall Road, opposite Rajindra Hospital Main Gate, Patiala', lat: 30.3282, lng: 76.3849 },
+  { label: 'New Bus Stand', address: 'Patiala New Bus Stand, Rajpura Road, Patiala', lat: 30.3412, lng: 76.4021 },
+  { label: 'Baradari Gardens', address: 'Baradari Gardens, near Sherawala Gate, Patiala', lat: 30.3356, lng: 76.3944 },
+  { label: 'Fountain Chowk', address: 'Fountain Chowk, near Polo Ground Entrance, Patiala', lat: 30.3324, lng: 76.3892 },
+  { label: 'Model Town Phase 1', address: 'Phase 1, Model Town, near Main Market Park, Patiala', lat: 30.3445, lng: 76.3788 },
+];
 
 function FeedbackForm({ complaintId, onSubmitted }) {
   const [rating, setRating] = useState('5');
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
+
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
@@ -23,23 +45,41 @@ function FeedbackForm({ complaintId, onSubmitted }) {
       onSubmitted();
     } catch (error) {
       alert(error.response?.data?.message || 'Feedback could not be saved.');
-    } finally { setSaving(false); }
+    } finally {
+      setSaving(false);
+    }
   };
+
   return (
-    <form onSubmit={submit} style={{ margin: '10px 0', padding: '12px', background: '#fffbeb', borderRadius: '8px' }}>
-      <strong style={{ fontSize: '0.85rem' }}>Rate this resolution</strong>
+    <form onSubmit={submit} style={{ margin: '10px 0', padding: '12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+      <strong style={{ fontSize: '0.85rem', color: '#92400e' }}>Rate this resolution</strong>
       <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
-        <select value={rating} onChange={(event) => setRating(event.target.value)} aria-label="Rating">
-          {[5,4,3,2,1].map((value) => <option key={value} value={value}>{value} star{value > 1 ? 's' : ''}</option>)}
+        <select
+          value={rating}
+          onChange={(event) => setRating(event.target.value)}
+          aria-label="Rating"
+          style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+        >
+          {[5, 4, 3, 2, 1].map((value) => (
+            <option key={value} value={value}>
+              {value} star{value > 1 ? 's' : ''}
+            </option>
+          ))}
         </select>
-        <input value={comment} onChange={(event) => setComment(event.target.value)} maxLength="1000" placeholder="Optional feedback" style={{ flex: 1, minWidth: '160px', padding: '6px' }} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Submit feedback'}</button>
+        <input
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+          maxLength="1000"
+          placeholder="Optional feedback on resolution quality"
+          style={{ flex: 1, minWidth: '160px', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+        />
+        <button className="btn-primary" disabled={saving}>
+          {saving ? 'Saving...' : 'Submit feedback'}
+        </button>
       </div>
     </form>
   );
 }
-
-
 
 export default function CitizenDashboard() {
   const { user, updateProfile } = useContext(AuthContext);
@@ -47,10 +87,11 @@ export default function CitizenDashboard() {
   const [loadingComplaints, setLoadingComplaints] = useState(true);
   const [complaintError, setComplaintError] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [mapModal, setMapModal] = useState(null);
-  const [activeTab, setActiveTab] = useState('reports'); // 'dashboard', 'reports', 'contractors', 'analytics', 'profile'
+  const [activeTab, setActiveTab] = useState('dashboard');
 
   // Profile Form state
   const [profileName, setProfileName] = useState(user?.name || '');
@@ -69,22 +110,7 @@ export default function CitizenDashboard() {
   const [files, setFiles] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    fetchComplaints();
-  }, []);
-
-  const handleImageSelection = (event) => {
-    const result = validateImageFiles(event.target.files);
-    if (result.error) {
-      alert(result.error);
-      event.target.value = '';
-      setFiles([]);
-      return;
-    }
-    setFiles(result.files);
-  };
-
-  const fetchComplaints = async () => {
+  const fetchComplaints = useCallback(async () => {
     setLoadingComplaints(true);
     setComplaintError('');
     try {
@@ -95,6 +121,21 @@ export default function CitizenDashboard() {
     } finally {
       setLoadingComplaints(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchComplaints();
+  }, [fetchComplaints]);
+
+  const handleImageSelection = (event) => {
+    const result = validateImageFiles(event.target.files);
+    if (result.error) {
+      alert(result.error);
+      event.target.value = '';
+      setFiles([]);
+      return;
+    }
+    setFiles(result.files);
   };
 
   const handleOpenCreate = () => {
@@ -125,7 +166,13 @@ export default function CitizenDashboard() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.address.trim() || formData.latitude === null || formData.longitude === null || !Number.isFinite(Number(formData.latitude)) || !Number.isFinite(Number(formData.longitude))) {
+    if (
+      !formData.address.trim() ||
+      formData.latitude === null ||
+      formData.longitude === null ||
+      !Number.isFinite(Number(formData.latitude)) ||
+      !Number.isFinite(Number(formData.longitude))
+    ) {
       alert('Enter the address and select the exact complaint location on the map.');
       return;
     }
@@ -185,15 +232,13 @@ export default function CitizenDashboard() {
     }
   };
 
-  // useMemo recalculates dashboard metrics only when complaint data changes.
   const dashboardStats = useMemo(() => {
     const now = new Date();
     return {
       totalCount: complaints.length,
       thisMonthCount: complaints.filter((item) => {
         const created = new Date(item.createdAt);
-        return created.getFullYear() === now.getFullYear()
-          && created.getMonth() === now.getMonth();
+        return created.getFullYear() === now.getFullYear() && created.getMonth() === now.getMonth();
       }).length,
       inProgressCount: complaints.filter((item) => item.status === 'In Progress').length,
       pendingCount: complaints.filter((item) => item.status === 'Pending').length,
@@ -203,24 +248,32 @@ export default function CitizenDashboard() {
 
   const { totalCount, thisMonthCount, inProgressCount, pendingCount, completedCount } = dashboardStats;
 
-  // Search filtering is derived from the source list; it is not stored as duplicate state.
   const filteredComplaints = useMemo(() => {
     const query = searchFilter.trim().toLowerCase();
-    if (!query) return complaints;
-
-    return complaints.filter((complaint) =>
-      (complaint.title || '').toLowerCase().includes(query)
-      || (complaint.location?.address || '').toLowerCase().includes(query)
-      || (complaint.category || '').toLowerCase().includes(query)
-    );
-  }, [complaints, searchFilter]);
+    return complaints.filter((complaint) => {
+      const matchesStatus = statusFilter === 'All' || complaint.status === statusFilter;
+      if (!matchesStatus) return false;
+      if (!query) return true;
+      return (
+        (complaint.title || '').toLowerCase().includes(query) ||
+        (complaint.location?.address || '').toLowerCase().includes(query) ||
+        (complaint.category || '').toLowerCase().includes(query)
+      );
+    });
+  }, [complaints, searchFilter, statusFilter]);
 
   return (
     <div className="app-container">
       <Sidebar onOpenNewReport={handleOpenCreate} activeTab={activeTab} setActiveTab={setActiveTab} />
 
       <div className="main-content">
-        <Navbar searchFilter={searchFilter} setSearchFilter={setSearchFilter} />
+        <Navbar
+          searchFilter={searchFilter}
+          setSearchFilter={(val) => {
+            setSearchFilter(val);
+            if (activeTab !== 'reports') setActiveTab('reports');
+          }}
+        />
 
         <div className="dashboard-page">
           <RequestNotice loading={loadingComplaints} error={complaintError} onRetry={fetchComplaints} />
@@ -234,8 +287,8 @@ export default function CitizenDashboard() {
                 {activeTab === 'profile' && 'My Profile'}
               </h1>
               <p className="page-subtitle">
-                {activeTab === 'dashboard' && 'Summary of civic reports and active infrastructure metrics'}
-                {activeTab === 'reports' && 'Manage and track your reported civic issues'}
+                {activeTab === 'dashboard' && 'Patiala Municipal Citizen Portal · Live civic reports & metrics'}
+                {activeTab === 'reports' && 'Manage, search, and track your reported civic issues'}
                 {activeTab === 'contractors' && 'Directory of verified municipal contractors in Patiala'}
                 {activeTab === 'analytics' && 'Personal activity statistics and resolution timelines'}
                 {activeTab === 'profile' && 'Manage your account settings and contact details'}
@@ -245,36 +298,46 @@ export default function CitizenDashboard() {
               <Plus size={18} /> New Report
             </button>
           </div>
+
           <div className="card" style={{ marginBottom: '1.25rem' }}>
             <ProfileSection name={user?.name || 'Citizen'} />
           </div>
-          {/* Stat Cards Row matching Screenshot 1 */}
+
+          {/* Stat Cards Row */}
           <div className="stats-grid">
             <div className="stat-card">
               <div className="stat-header">
-                <span>Total Reports</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <FileText size={16} color="#0d9488" /> Total Reports
+                </span>
                 <span className="badge-pill badge-success">All time</span>
               </div>
               <div className="stat-value">{totalCount}</div>
             </div>
             <div className="stat-card">
               <div className="stat-header">
-                <span>In Progress</span>
-                <span className="badge-pill badge-success">Current</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <RefreshCw size={16} color="#2563eb" /> In Progress
+                </span>
+                <span className="badge-pill badge-info">Current</span>
               </div>
               <div className="stat-value">{inProgressCount}</div>
             </div>
             <div className="stat-card">
               <div className="stat-header">
-                <span>Pending Approval</span>
-                <span className="badge-pill badge-danger">Needs action</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Clock size={16} color="#d97706" /> Pending Approval
+                </span>
+                <span className="badge-pill badge-danger">Queued</span>
               </div>
               <div className="stat-value">{pendingCount}</div>
             </div>
             <div className="stat-card">
               <div className="stat-header">
-                <span>Completed</span>
-                <span className="badge-pill badge-success">Completed</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <CheckCircle2 size={16} color="#16a34a" /> Completed
+                </span>
+                <span className="badge-pill badge-success">Resolved</span>
               </div>
               <div className="stat-value">{completedCount}</div>
             </div>
@@ -285,7 +348,9 @@ export default function CitizenDashboard() {
             <div className="content-grid">
               <div className="card">
                 <h3 className="card-title">Activity & Status Rates</h3>
-                <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1.5rem' }}>Resolution progress across filed reports</p>
+                <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
+                  Resolution progress across your filed reports in Patiala
+                </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: 600, marginBottom: '4px' }}>
@@ -293,7 +358,10 @@ export default function CitizenDashboard() {
                       <span>{totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0}%</span>
                     </div>
                     <div className="progress-bar-bg">
-                      <div className="progress-bar-fill" style={{ width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`, background: '#10b981' }}></div>
+                      <div
+                        className="progress-bar-fill"
+                        style={{ width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`, background: '#10b981' }}
+                      />
                     </div>
                   </div>
                   <div>
@@ -302,7 +370,10 @@ export default function CitizenDashboard() {
                       <span>{totalCount > 0 ? Math.round((inProgressCount / totalCount) * 100) : 0}%</span>
                     </div>
                     <div className="progress-bar-bg">
-                      <div className="progress-bar-fill" style={{ width: `${totalCount > 0 ? (inProgressCount / totalCount) * 100 : 0}%`, background: '#3b82f6' }}></div>
+                      <div
+                        className="progress-bar-fill"
+                        style={{ width: `${totalCount > 0 ? (inProgressCount / totalCount) * 100 : 0}%`, background: '#3b82f6' }}
+                      />
                     </div>
                   </div>
                   <div>
@@ -311,32 +382,111 @@ export default function CitizenDashboard() {
                       <span>{totalCount > 0 ? Math.round((pendingCount / totalCount) * 100) : 0}%</span>
                     </div>
                     <div className="progress-bar-bg">
-                      <div className="progress-bar-fill" style={{ width: `${totalCount > 0 ? (pendingCount / totalCount) * 100 : 0}%`, background: '#f59e0b' }}></div>
+                      <div
+                        className="progress-bar-fill"
+                        style={{ width: `${totalCount > 0 ? (pendingCount / totalCount) * 100 : 0}%`, background: '#f59e0b' }}
+                      />
                     </div>
                   </div>
                 </div>
+
+                <div style={{ marginTop: '1.75rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569', marginBottom: '8px' }}>
+                    Live Field Conditions · Patiala Division
+                  </div>
+                  <WeatherWidget lat={30.3398} lng={76.3869} />
+                </div>
               </div>
 
-              <div className="card">
-                <h3 className="card-title">Quick Action Center</h3>
-                <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1rem' }}>Have an issue to report in Patiala?</p>
-                <button className="btn-primary" onClick={handleOpenCreate} style={{ width: '100%', justifyContent: 'center', padding: '12px' }}>
-                  + Report a New Civic Issue
-                </button>
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div>
+                  <h3 className="card-title">Quick Action Center</h3>
+                  <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+                    Report a civic issue with GPS pinning or inspect your active submissions.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <button
+                      className="btn-primary"
+                      onClick={handleOpenCreate}
+                      style={{ width: '100%', justifyContent: 'center', padding: '12px' }}
+                    >
+                      <Plus size={18} /> Report a New Civic Issue
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setActiveTab('reports')}
+                      style={{ width: '100%', justifyContent: 'center', padding: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <FileText size={16} /> Track My Reports ({totalCount})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setActiveTab('analytics')}
+                      style={{ width: '100%', justifyContent: 'center', padding: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <BarChart3 size={16} /> View Personal Analytics
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: '1.5rem', padding: '12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.8rem', color: '#475569' }}>
+                  <strong>Tip:</strong> Pending reports can be edited or removed before a field officer starts work.
+                </div>
               </div>
             </div>
           )}
 
-          {/* TAB 2: MY REPORTS (Matching Screenshot 1) */}
+          {/* TAB 2: MY REPORTS */}
           {activeTab === 'reports' && (
             <div className="content-grid">
               <div>
-                <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>Your Reports</h2>
-                <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1rem' }}>All issues you have reported</p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '1rem' }}>
+                  <div>
+                    <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>Your Reports ({filteredComplaints.length})</h2>
+                    <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '2px 0 0' }}>Filter by status or search Patiala locations</p>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {['All', 'Pending', 'In Progress', 'Resolved'].map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setStatusFilter(status)}
+                        style={{
+                          padding: '5px 12px',
+                          borderRadius: '999px',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: statusFilter === status ? '1px solid #0d9488' : '1px solid #cbd5e1',
+                          background: statusFilter === status ? '#0d9488' : '#ffffff',
+                          color: statusFilter === status ? '#ffffff' : '#475569',
+                        }}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ position: 'relative', marginBottom: '1rem' }}>
+                  <Search size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                  <input
+                    type="text"
+                    value={searchFilter}
+                    onChange={(e) => setSearchFilter(e.target.value)}
+                    placeholder="Search your complaints by title, category, or Patiala address..."
+                    style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', background: '#ffffff' }}
+                  />
+                </div>
 
                 {filteredComplaints.length === 0 ? (
                   <div className="card" style={{ textAlign: 'center', color: '#64748b', padding: '3rem' }}>
-                    No issues filed yet. Click "+ New Report" to submit your first civic complaint.
+                    {complaints.length === 0
+                      ? 'No issues filed yet. Click "+ New Report" to submit your first civic complaint.'
+                      : 'No reports match your current search or status filter.'}
                   </div>
                 ) : (
                   filteredComplaints.map((c) => (
@@ -348,9 +498,7 @@ export default function CitizenDashboard() {
                             <MapPin size={14} /> {c.location.address}
                           </div>
                         </div>
-                        <span className={`status-badge status-${c.status.toLowerCase().replace(' ', '-')}`}>
-                          {c.status}
-                        </span>
+                        <StatusBadge status={c.status} />
                       </div>
 
                       <p style={{ fontSize: '0.9rem', color: '#334155', margin: '10px 0' }}>{c.description}</p>
@@ -371,19 +519,29 @@ export default function CitizenDashboard() {
                         <FeedbackForm complaintId={c._id} onSubmitted={fetchComplaints} />
                       )}
                       {c.feedback?.rating && (
-                        <div style={{ fontSize: '0.85rem', color: '#64748b', margin: '8px 0' }}>Your feedback: {'★'.repeat(c.feedback.rating)}{'☆'.repeat(5 - c.feedback.rating)}</div>
+                        <div style={{ fontSize: '0.85rem', color: '#64748b', margin: '8px 0' }}>
+                          Your feedback: {'★'.repeat(c.feedback.rating)}{'☆'.repeat(5 - c.feedback.rating)}
+                        </div>
                       )}
                       {c.remarks?.length > 0 && (
                         <div style={{ margin: '10px 0', padding: '10px', background: '#f8fafc', borderRadius: '8px' }}>
                           <strong style={{ fontSize: '0.82rem' }}>Officer remarks</strong>
-                          {c.remarks.map((remark, index) => <p key={`${remark._id || remark.createdAt}-${index}`} style={{ fontSize: '0.8rem', color: '#475569', marginTop: '5px' }}>{remark.authorName || 'Officer'}: {remark.text}</p>)}
+                          {c.remarks.map((remark, index) => (
+                            <p key={`${remark._id || remark.createdAt}-${index}`} style={{ fontSize: '0.8rem', color: '#475569', marginTop: '5px' }}>
+                              {remark.authorName || 'Officer'}: {remark.text}
+                            </p>
+                          ))}
                         </div>
                       )}
                       {c.proofOfWork?.length > 0 && (
                         <div style={{ margin: '10px 0' }}>
                           <strong style={{ fontSize: '0.82rem' }}>Proof of work</strong>
                           <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
-                            {c.proofOfWork.map((image, index) => <a key={image} href={`${API_ORIGIN}${image}`} target="_blank" rel="noreferrer"><img src={`${API_ORIGIN}${image}`} crossOrigin="use-credentials" alt={`Work proof ${index + 1}`} style={{ width: 64, height: 64, borderRadius: 6, objectFit: 'cover' }} /></a>)}
+                            {c.proofOfWork.map((image, index) => (
+                              <a key={image} href={`${API_ORIGIN}${image}`} target="_blank" rel="noreferrer">
+                                <img src={`${API_ORIGIN}${image}`} crossOrigin="use-credentials" alt={`Work proof ${index + 1}`} style={{ width: 64, height: 64, borderRadius: 6, objectFit: 'cover' }} />
+                              </a>
+                            ))}
                           </div>
                         </div>
                       )}
@@ -393,21 +551,13 @@ export default function CitizenDashboard() {
                         <span>{`${c.progress ?? 0}%`}</span>
                       </div>
                       <div className="progress-bar-bg">
-                        <div
-                          className="progress-bar-fill"
-                          style={{ width: `${c.progress ?? 0}%` }}
-                        ></div>
+                        <div className="progress-bar-fill" style={{ width: `${c.progress ?? 0}%` }} />
                       </div>
 
                       {c.images && c.images.length > 0 && (
                         <div style={{ display: 'flex', gap: '8px', margin: '10px 0' }}>
                           {c.images.map((img, i) => (
-                            <img
-                              key={i}
-                              src={`${API_ORIGIN}${img}`}
-                              alt="Issue"
-                              style={{ width: '64px', height: '64px', borderRadius: '6px', objectFit: 'cover' }}
-                            />
+                            <img key={i} src={`${API_ORIGIN}${img}`} alt="Issue" style={{ width: '64px', height: '64px', borderRadius: '6px', objectFit: 'cover' }} />
                           ))}
                         </div>
                       )}
@@ -416,7 +566,7 @@ export default function CitizenDashboard() {
                         <button
                           type="button"
                           onClick={() => setMapModal({ lat: c.location.latitude, lng: c.location.longitude, address: c.location.address, title: c.title })}
-                          style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
                         >
                           <MapPin size={14} /> View Location Pin
                         </button>
@@ -424,10 +574,10 @@ export default function CitizenDashboard() {
                         <div style={{ display: 'flex', gap: '10px' }}>
                           {c.status === 'Pending' && (
                             <>
-                              <button type="button" onClick={() => handleEdit(c)} style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer' }}>
+                              <button type="button" onClick={() => handleEdit(c)} title="Edit complaint" style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer' }}>
                                 <Edit size={16} />
                               </button>
-                              <button type="button" onClick={() => handleDelete(c._id)} style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
+                              <button type="button" onClick={() => handleDelete(c._id)} title="Delete complaint" style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}>
                                 <Trash2 size={16} />
                               </button>
                             </>
@@ -449,7 +599,9 @@ export default function CitizenDashboard() {
                       <span>This Month</span>
                       <span>{thisMonthCount} reports</span>
                     </div>
-                    <div className="progress-bar-bg"><div className="progress-bar-fill" style={{ width: `${totalCount ? thisMonthCount / totalCount * 100 : 0}%`, background: '#2563eb' }}></div></div>
+                    <div className="progress-bar-bg">
+                      <div className="progress-bar-fill" style={{ width: `${totalCount ? (thisMonthCount / totalCount) * 100 : 0}%`, background: '#2563eb' }} />
+                    </div>
                   </div>
 
                   <div style={{ marginBottom: '1rem' }}>
@@ -457,7 +609,9 @@ export default function CitizenDashboard() {
                       <span>Resolved</span>
                       <span>{completedCount} reports</span>
                     </div>
-                    <div className="progress-bar-bg"><div className="progress-bar-fill" style={{ width: `${totalCount ? completedCount / totalCount * 100 : 0}%`, background: '#10b981' }}></div></div>
+                    <div className="progress-bar-bg">
+                      <div className="progress-bar-fill" style={{ width: `${totalCount ? (completedCount / totalCount) * 100 : 0}%`, background: '#10b981' }} />
+                    </div>
                   </div>
                   <div style={{ color: '#64748b', fontSize: '0.85rem' }}>
                     All figures above are calculated from your complaints stored in the database.
@@ -485,10 +639,17 @@ export default function CitizenDashboard() {
                 <p style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '1rem' }}>Calculated from your own submitted complaints.</p>
                 {['Pending', 'In Progress', 'Resolved', 'Rejected'].map((status) => {
                   const count = complaints.filter((item) => item.status === status).length;
-                  return <div key={status} style={{ marginBottom: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '4px' }}><strong>{status}</strong><span>{count}</span></div>
-                    <div className="progress-bar-bg"><div className="progress-bar-fill" style={{ width: `${totalCount ? count / totalCount * 100 : 0}%` }} /></div>
-                  </div>;
+                  return (
+                    <div key={status} style={{ marginBottom: '12px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '4px' }}>
+                        <strong>{status}</strong>
+                        <span>{count}</span>
+                      </div>
+                      <div className="progress-bar-bg">
+                        <div className="progress-bar-fill" style={{ width: `${totalCount ? (count / totalCount) * 100 : 0}%` }} />
+                      </div>
+                    </div>
+                  );
                 })}
               </div>
               <div className="card">
@@ -509,7 +670,7 @@ export default function CitizenDashboard() {
             <div className="card" style={{ maxWidth: '600px' }}>
               <h3 className="card-title">Account & Profile Settings</h3>
               {profileMsg && <div style={{ padding: '10px', background: '#dcfce7', color: '#15803d', borderRadius: '6px', marginBottom: '1rem' }}>{profileMsg}</div>}
-              
+
               <form onSubmit={handleSaveProfile}>
                 <div style={{ marginBottom: '1rem' }}>
                   <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>Full Name</label>
@@ -606,6 +767,39 @@ export default function CitizenDashboard() {
               </div>
 
               <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>Quick-Fill Patiala Landmark</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                  {PATIALA_LANDMARKS.map((lm) => (
+                    <button
+                      key={lm.label}
+                      type="button"
+                      onClick={() =>
+                        setFormData({
+                          ...formData,
+                          address: lm.address,
+                          latitude: lm.lat,
+                          longitude: lm.lng,
+                        })
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        border: '1px solid #cbd5e1',
+                        background: formData.address === lm.address ? '#0d9488' : '#f8fafc',
+                        color: formData.address === lm.address ? '#ffffff' : '#334155',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Navigation size={11} /> {lm.label}
+                    </button>
+                  ))}
+                </div>
+
                 <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>Address / Landmark</label>
                 <input
                   type="text"
