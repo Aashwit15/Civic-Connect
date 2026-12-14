@@ -22,3 +22,4 @@ A full-stack **MERN** web application built to streamline municipal complaint re
 | Name | GitHub | Assigned Module |
 | :--- | :--- | :--- |
 | **Aashwit Kumar** | `@Aashwit15` | Full-Stack Architecture, JWT Authentication (`AuthContext`), Citizen Profile & Integration |
+ | *Aaryan* | @aryan3134 | Officer & Admin GIS Dashboards, Map Pin Visualization & Status Analytics |
